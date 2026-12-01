@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini-Courier Planner</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#1d2433;--mut:#667085;--line:#d5dae3;--pri:#2b6fd9;--hot:#e0412f;--ok:#e8f6ee;--okb:#2bb673}
+@media (prefers-color-scheme:dark){:root{--bg:#12161f;--card:#1b2130;--ink:#e8ecf4;--mut:#9aa4b8;--line:#33405a;--pri:#5b9bff;--hot:#ff6b57;--ok:#16301f;--okb:#3ecf8e}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:1150px;margin:0 auto;padding:20px}
+h1{margin:0 0 4px;font-size:26px}h2{font-size:18px;margin:0 0 10px}h3{font-size:15px;margin:14px 0 6px}
+.sub{color:var(--mut);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.ctrl{display:flex;flex-wrap:wrap;gap:14px;align-items:end}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--mut);gap:3px}
+input,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+input[type=number]{width:78px}input[type=checkbox]{width:auto}
+textarea{width:100%;height:230px;font-family:monospace;font-size:13px}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.p{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:600}
+button.x{padding:2px 8px;color:var(--hot)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:center}
+th{color:var(--mut);font-weight:600}td input{width:62px}
+tr.sel td{background:var(--ok)}tr.sel td:first-child{border-left:3px solid var(--okb)}
+.stats{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+.stat{flex:1;min-width:140px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.stat b{display:block;font-size:24px;color:var(--pri)}.stat span{color:var(--mut);font-size:13px}
+.err{background:#fde8e6;color:#a1271a;padding:10px 14px;border-radius:8px;margin-bottom:12px}
+.route{font-size:15px;padding:8px 12px;background:var(--bg);border-radius:8px;margin:6px 0;word-break:break-word}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--ok);color:var(--okb);font-weight:600}
+.tag.l{background:var(--bg);color:var(--mut)}
+.tripgrid{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}@media(max-width:820px){.tripgrid{grid-template-columns:1fr}}
+.scroll{overflow-x:auto}
+svg.map{width:100%;max-width:420px;display:block;margin:auto}
+.e{stroke:var(--line);stroke-width:1.5}.eh{stroke:var(--hot);stroke-width:4}
+.nd{fill:var(--card);stroke:var(--ink);stroke-width:1.5}.ns{fill:#f4a62a;stroke:var(--ink)}.n0{fill:#2bb673;stroke:var(--ink)}
+svg text{fill:var(--ink);font-size:11px;text-anchor:middle;font-family:Arial}.w{fill:var(--mut)!important;font-size:9px!important}.bd{fill:var(--hot)!important;font-weight:bold}
+details{margin-top:8px}summary{cursor:pointer;color:var(--pri)}
+.dp td,.dp th{padding:2px 5px;font-size:12px}
+.legend{font-size:12px;color:var(--mut);text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🚚 Mini-Courier Planner</h1>
+<p class="sub">Merge Sort → 0/1 Knapsack (DP) → Dijkstra → Nearest-Neighbour TSP. Edit the data, press <b>Plan trip</b>.</p>
+
+<div class="card ctrl">
+  <label>Van capacity (kg)<input id="cap" type="number" min="1" value="20"></label>
+  <label>Urgency weight<input id="uw" type="number" min="0" step="1" value="3"></label>
+  <label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink)"><input id="multi" type="checkbox"> Plan all trips until every parcel is delivered</label>
+  <button class="p" onclick="plan()">▶ Plan trip</button>
+  <button onclick="loadSample();plan()">Load sample</button>
+  <button onclick="randomData();plan()">🎲 Random data</button>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>Parcels</h2>
+    <div class="scroll"><table><thead><tr><th>ID</th><th>Weight kg</th><th>Priority 1-10</th><th>Deadline h</th><th>Dest node</th><th></th></tr></thead><tbody id="ptb"></tbody></table></div>
+    <p><button onclick="addParcel()">+ Add parcel</button></p>
+  </div>
+  <div class="card">
+    <h2>Road network</h2>
+    <textarea id="edges" spellcheck="false"></textarea>
+    <p class="sub" style="margin:6px 0 0">One road per line: <code>from,to,km</code> (two-way). Node <b>0</b> is the depot.</p>
+  </div>
+</div>
+
+<div id="out"></div>
+<p class="sub">Complexities: Merge Sort O(n log n) · Knapsack O(n·W) · Dijkstra O((V+E) log V) · Nearest-Neighbour O(k²) after Dijkstra.</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const URG_CAP = 12;
+const SAMPLE_P = [["P1",5,8,4,3],["P2",8,6,2,5],["P3",3,9,6,7],["P4",6,4,3,2],["P5",4,7,8,9],["P6",7,5,5,4],["P7",2,3,10,8],["P8",9,10,2,6],["P9",5,6,7,1],["P10",3,5,4,3]];
+const SAMPLE_E = "0,1,4\n0,2,7\n0,3,5\n1,2,3\n1,4,6\n2,5,4\n3,4,2\n3,6,8\n4,5,5\n4,7,6\n5,8,3\n6,7,4\n7,9,5\n8,9,6\n2,3,6";
+let P = [];
+
+/* ---------------- algorithms ---------------- */
+function mergeSort(a, key) {                       // stable, O(n log n)
+  if (a.length <= 1) return a.slice();
+  const m = a.length >> 1, L = mergeSort(a.slice(0, m), key), R = mergeSort(a.slice(m), key), out = [];
+  let i = 0, j = 0;
+  while (i < L.length && j < R.length) {
+    const x = key(L[i]), y = key(R[j]);
+    (x[0] < y[0] || (x[0] === y[0] && x[1] <= y[1])) ? out.push(L[i++]) : out.push(R[j++]);
+  }
+  return out.concat(L.slice(i), R.slice(j));
+}
+function knapsack(items, W) {                      // 0/1 DP, O(n*W)
+  const n = items.length, dp = Array.from({length: n + 1}, () => new Array(W + 1).fill(0));
+  for (let i = 1; i <= n; i++) {
+    const {weight: wt, score: v} = items[i - 1];
+    for (let w = 0; w <= W; w++) {
+      dp[i][w] = dp[i - 1][w];
+      if (wt <= w && dp[i - 1][w - wt] + v > dp[i][w]) dp[i][w] = dp[i - 1][w - wt] + v;
+    }
+  }
+  const chosen = new Set(); let w = W;
+  for (let i = n; i > 0; i--) if (dp[i][w] !== dp[i - 1][w]) { chosen.add(items[i - 1]); w -= items[i - 1].weight; }
+  return {best: dp[n][W], chosen, dp};
+}
+class Heap {                                       // binary min-heap of [priority, value]
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(x) { const a = this.a; a.push(x); let i = a.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }
+  pop() { const a = this.a, top = a[0], last = a.pop();
+    if (a.length) { a[0] = last; let i = 0;
+      for (;;) { let m = i, l = 2 * i + 1, r = l + 1;
+        if (l < a.length && a[l][0] < a[m][0]) m = l;
+        if (r < a.length && a[r][0] < a[m][0]) m = r;
+        if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } }
+    return top; }
+}
+function dijkstra(g, src) {                        // O((V+E) log V)
+  const dist = new Map(), prev = new Map();
+  for (const v of g.keys()) { dist.set(v, Infinity); prev.set(v, null); }
+  dist.set(src, 0); const h = new Heap(); h.push([0, src]);
+  while (h.size) {
+    const [d, u] = h.pop(); if (d > dist.get(u)) continue;      // stale entry
+    for (const [v, w] of g.get(u)) if (d + w < dist.get(v)) { dist.set(v, d + w); prev.set(v, u); h.push([d + w, v]); }
+  }
+  return {dist, prev};
+}
+function pathTo(prev, t) { const p = []; for (; t !== null; t = prev.get(t)) p.push(t); return p.reverse(); }
+function nnRoute(g, stops) {                       // nearest-neighbour TSP over Dijkstra distances
+  if (!stops.length) return {order: [0], dist: 0, path: [0]};
+  const sp = new Map(); for (const s of [0, ...stops]) sp.set(s, dijkstra(g, s));
+  const left = new Set(stops), order = [0], path = [0]; let cur = 0, total = 0;
+  while (left.size) {
+    let nxt = null, bd = Infinity;
+    for (const s of left) { const d = sp.get(cur).dist.get(s); if (d < bd) { bd = d; nxt = s; } }
+    if (bd === Infinity) throw new Error("Some delivery nodes cannot be reached from the depot - check the road list.");
+    total += bd; path.push(...pathTo(sp.get(cur).prev, nxt).slice(1)); order.push(nxt); left.delete(nxt); cur = nxt;
+  }
+  const back = sp.get(cur).dist.get(0); total += back;
+  path.push(...pathTo(sp.get(cur).prev, 0).slice(1)); order.push(0);
+  return {order, dist: total, path};
+}
+
+/* ---------------- input handling ---------------- */
+function renderParcels() {
+  $("ptb").innerHTML = P.map((p, i) => `<tr><td><b>${p.id}</b></td>` +
+    ["weight", "priority", "deadline", "dest"].map(k => `<td><input type="number" min="0" value="${p[k]}" onchange="P[${i}].${k}=+this.value"></td>`).join("") +
+    `<td><button class="x" title="Remove" onclick="P.splice(${i},1);renderParcels()">✕</button></td></tr>`).join("");
+}
+function addParcel() {
+  const n = P.reduce((m, p) => Math.max(m, parseInt(p.id.slice(1)) || 0), 0) + 1;
+  P.push({id: "P" + n, weight: 5, priority: 5, deadline: 6, dest: 1}); renderParcels();
+}
+function loadSample() {
+  P = SAMPLE_P.map(([id, weight, priority, deadline, dest]) => ({id, weight, priority, deadline, dest}));
+  $("edges").value = SAMPLE_E; $("cap").value = 20; renderParcels();
+}
+function randomData() {
+  const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1)), N = 10, E = new Map();
+  const add = (a, b) => { if (a !== b) E.set(Math.min(a, b) + "," + Math.max(a, b), rnd(2, 12)); };
+  for (let i = 1; i < N; i++) add(i, rnd(0, i - 1));
+  for (let k = 0; k < 6; k++) add(rnd(0, N - 1), rnd(0, N - 1));
+  $("edges").value = [...E].map(([k, w]) => k + "," + w).join("\n");
+  P = Array.from({length: 10}, (_, i) => ({id: "P" + (i + 1), weight: rnd(2, 9), priority: rnd(1, 10), deadline: rnd(1, 10), dest: rnd(1, N - 1)}));
+  renderParcels();
+}
+function parseEdges(txt) {
+  const edges = [];
+  txt.split("\n").forEach((line, i) => {
+    line = line.trim(); if (!line) return;
+    const p = line.split(/[,\s]+/).map(Number);
+    if (p.length !== 3 || p.some(x => !Number.isFinite(x)) || p[2] < 0) throw new Error(`Road list, line ${i + 1}: use "from,to,km" with a non-negative distance.`);
+    edges.push(p);
+  });
+  return edges;
+}
+
+/* ---------------- planning ---------------- */
+function plan() {
+  const out = $("out");
+  try {
+    const cap = Math.floor(+$("cap").value), uw = +$("uw").value, multi = $("multi").checked;
+    if (!(cap > 0)) throw new Error("Capacity must be a positive number.");
+    if (!P.length) throw new Error("Add at least one parcel.");
+    const edges = parseEdges($("edges").value), g = new Map();
+    for (const [u, v, w] of edges) {
+      if (!g.has(u)) g.set(u, []); if (!g.has(v)) g.set(v, []);
+      g.get(u).push([v, w]); g.get(v).push([u, w]);
+    }
+    if (!g.has(0)) throw new Error("Node 0 (the depot) must appear in the road list.");
+    for (const p of P) if (!g.has(p.dest)) throw new Error(`${p.id}: destination node ${p.dest} is not in the road network.`);
+
+    let rest = P.map(p => ({...p, weight: Math.max(1, Math.round(p.weight)), score: p.priority + uw * Math.max(0, URG_CAP - p.deadline)}));
+    const trips = [];
+    while (rest.length) {
+      const sorted = mergeSort(rest, p => [p.deadline, -p.priority]);
+      const {best, chosen, dp} = knapsack(sorted, cap);
+      if (!chosen.size) break;                                    // remaining parcels are too heavy
+      const stops = [...new Set([...chosen].map(p => p.dest))].filter(d => d !== 0).sort((x, y) => x - y);
+      trips.push({sorted, best, chosen, dp, ...nnRoute(g, stops)});
+      rest = rest.filter(p => !chosen.has(p));
+      if (!multi) break;
+    }
+    const delivered = trips.reduce((s, t) => s + t.chosen.size, 0), km = trips.reduce((s, t) => s + t.dist, 0);
+    let html = `<div class="stats"><div class="stat"><b>${trips.length}</b><span>trip(s) planned</span></div>
+      <div class="stat"><b>${delivered} / ${P.length}</b><span>parcels loaded</span></div>
+      <div class="stat"><b>${km}</b><span>total km</span></div>
+      <div class="stat"><b>${trips.reduce((s, t) => s + t.best, 0)}</b><span>total score</span></div></div>`;
+    if (!multi && rest.length) html += `<p class="sub">${rest.length} parcel(s) left for the next trip. Tick "Plan all trips" to schedule them.</p>`;
+    if (multi && rest.length) html += `<div class="err">${rest.map(p => p.id).join(", ")} weigh more than the van capacity and can never be delivered.</div>`;
+    trips.forEach((t, i) => html += tripHTML(t, i, g, edges, cap));
+    out.innerHTML = html;
+  } catch (e) { out.innerHTML = `<div class="err">⚠ ${e.message}</div>`; }
+}
+
+/* ---------------- output ---------------- */
+function tripHTML(t, i, g, edges, cap) {
+  const load = [...t.chosen].reduce((s, p) => s + p.weight, 0);
+  const rows = t.sorted.map((p, r) => `<tr class="${t.chosen.has(p) ? "sel" : ""}"><td>${r + 1}</td><td><b>${p.id}</b></td><td>${p.weight}</td><td>${p.priority}</td><td>${p.deadline}</td><td>${p.score}</td><td>${p.dest}</td>
+    <td>${t.chosen.has(p) ? '<span class="tag">LOAD</span>' : '<span class="tag l">wait</span>'}</td></tr>`).join("");
+  return `<div class="card"><h2>Trip ${i + 1} — load ${load}/${cap} kg · score ${t.best} · ${t.dist} km</h2>
+  <div class="tripgrid"><div>
+    <h3>1 · Sorted (earliest deadline, then priority) &amp; knapsack choice</h3>
+    <div class="scroll"><table><thead><tr><th>#</th><th>ID</th><th>kg</th><th>Pri</th><th>Due h</th><th>Score</th><th>Node</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <h3>2 · Delivery order (Nearest-Neighbour)</h3><div class="route">${t.order.join(" → ")}</div>
+    <h3>3 · Road path (Dijkstra)</h3><div class="route">${t.path.join(" → ")}</div>
+    ${dpHTML(t, cap)}
+  </div><div>${svgMap(g, edges, t)}<div class="legend">green = depot · orange = delivery stop (#visit order) · red = route</div></div></div></div>`;
+}
+function dpHTML(t, cap) {
+  const R = Math.min(t.sorted.length, 25), C = Math.min(cap, 24);
+  const head = Array.from({length: C + 1}, (_, w) => `<th>${w}</th>`).join("");
+  const body = t.dp.slice(0, R + 1).map((row, i) => `<tr><th>${i ? t.sorted[i - 1].id : "–"}</th>${row.slice(0, C + 1).map(x => `<td>${x}</td>`).join("")}</tr>`).join("");
+  return `<details><summary>Show DP table dp[i][w]${(R < t.sorted.length || C < cap) ? " (first rows/columns)" : ""}</summary>
+    <div class="scroll"><table class="dp"><thead><tr><th>w →</th>${head}</tr></thead><tbody>${body}</tbody></table></div></details>`;
+}
+function svgMap(g, edges, t) {
+  const ids = [...g.keys()].sort((a, b) => a - b), n = ids.length, pos = {};
+  ids.forEach((id, k) => { const a = 2 * Math.PI * k / n - Math.PI / 2; pos[id] = [190 + 145 * Math.cos(a), 190 + 145 * Math.sin(a)]; });
+  const hot = new Set(); for (let k = 0; k < t.path.length - 1; k++) hot.add(Math.min(t.path[k], t.path[k + 1]) + "-" + Math.max(t.path[k], t.path[k + 1]));
+  const line = ([u, v, w], cls) => `<line class="${cls}" x1="${pos[u][0]}" y1="${pos[u][1]}" x2="${pos[v][0]}" y2="${pos[v][1]}"/>`;
+  const isHot = ([u, v]) => hot.has(Math.min(u, v) + "-" + Math.max(u, v));
+  let s = `<svg class="map" viewBox="0 0 380 380">`;
+  s += edges.filter(e => !isHot(e)).map(e => line(e, "e")).join("") + edges.filter(isHot).map(e => line(e, "eh")).join("");
+  if (n <= 18) s += edges.map(([u, v, w]) => `<text class="w" x="${(pos[u][0] + pos[v][0]) / 2}" y="${(pos[u][1] + pos[v][1]) / 2 - 2}">${w}</text>`).join("");
+  const visit = {}; t.order.slice(1, -1).forEach((id, k) => visit[id] = k + 1);
+  s += ids.map(id => `<circle class="${id === 0 ? "n0" : visit[id] ? "ns" : "nd"}" cx="${pos[id][0]}" cy="${pos[id][1]}" r="12"/>
+    <text x="${pos[id][0]}" y="${pos[id][1] + 4}">${id}</text>` + (visit[id] ? `<text class="bd" x="${pos[id][0]}" y="${pos[id][1] - 16}">#${visit[id]}</text>` : "")).join("");
+  return s + "</svg>";
+}
+
+loadSample(); plan();
+</script>
+</body>
+</html>

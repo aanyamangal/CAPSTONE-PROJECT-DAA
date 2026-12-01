@@ -1,14 +1,23 @@
-
+"""
+Phase 4 - Performance testing, correctness evidence and charts.
+Run:  python benchmark.py
+Creates: data/parcels_large.csv, data/graph_large.csv, outputs/*.png, outputs/benchmark_results.txt
+"""
 
 import csv
 import itertools
+import math
 import os
 import random
 import time
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+try:                                   # matplotlib is optional: some Windows PCs block its DLL
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    HAVE_MPL = True
+except Exception:                      # ImportError / blocked DLL -> use built-in SVG charts
+    HAVE_MPL = False
 
 from courier_planner import (Parcel, merge_sort, sort_key, knapsack, dijkstra,
                              nearest_neighbour_route, load_parcels, load_graph,
@@ -249,13 +258,108 @@ def make_charts(res, stages):
     plt.tight_layout(); plt.savefig(os.path.join(OUT, "chart3_stage_comparison.png"), dpi=150); plt.close()
 
 
+# ------------------------------------------------------------------ charts without matplotlib
+COLORS = ["#2b7ad9", "#d9822b", "#2bb673", "#c0392b"]
+
+
+def svg_chart(title, xlabel, ylabel, xs, series, kind="line", log=False, xlabels=None):
+    """Return an <svg> string. series = {name: [y values]}; kind = 'line' or 'bar'."""
+    W, H, L, R, T, B = 640, 400, 70, 20, 50, 70
+    ys = [y for v in series.values() for y in v]
+    ymax = max(ys) * 1.1
+    ymin = min(y for y in ys if y > 0) / 2 if log else 0
+    pw, ph = W - L - R, H - T - B
+
+    def sy(y):
+        if log:
+            y = max(y, ymin)
+            f = (math.log10(y) - math.log10(ymin)) / (math.log10(ymax) - math.log10(ymin))
+        else:
+            f = (y - ymin) / (ymax - ymin)
+        return T + ph - f * ph
+    n = len(xs)
+    xmin, xmax = min(xs), max(xs)
+
+    def sx(i):
+        if kind == "bar":
+            return L + (i + 0.5) * pw / n
+        return L + (xs[i] - xmin) / (xmax - xmin) * pw
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
+         f'font-family="Arial" font-size="12"><rect width="{W}" height="{H}" fill="white"/>',
+         f'<text x="{W/2}" y="26" text-anchor="middle" font-size="16" font-weight="bold">{title}</text>']
+    for k in range(6):                                   # grid + y labels
+        if log:
+            val = 10 ** (math.log10(ymin) + k / 5 * (math.log10(ymax) - math.log10(ymin)))
+        else:
+            val = ymin + k / 5 * (ymax - ymin)
+        y = sy(val)
+        o.append(f'<line x1="{L}" y1="{y:.1f}" x2="{W-R}" y2="{y:.1f}" stroke="#ddd"/>'
+                 f'<text x="{L-6}" y="{y+4:.1f}" text-anchor="end">{val:.3g}</text>')
+    o.append(f'<line x1="{L}" y1="{T+ph}" x2="{W-R}" y2="{T+ph}" stroke="black"/>'
+             f'<line x1="{L}" y1="{T}" x2="{L}" y2="{T+ph}" stroke="black"/>')
+    for i in range(n):                                   # x labels
+        lab = xlabels[i] if xlabels else xs[i]
+        o.append(f'<text x="{sx(i):.1f}" y="{T+ph+18}" text-anchor="middle">{lab}</text>')
+    o.append(f'<text x="{L+pw/2}" y="{H-12}" text-anchor="middle">{xlabel}</text>')
+    o.append(f'<text x="16" y="{T+ph/2}" text-anchor="middle" transform="rotate(-90 16 {T+ph/2})">{ylabel}</text>')
+    m = len(series)
+    for si, (name, vals) in enumerate(series.items()):
+        c = COLORS[si % 4]
+        if kind == "bar":
+            bw = pw / n / (m + 1)
+            for i, v in enumerate(vals):
+                x = sx(i) - m * bw / 2 + si * bw
+                o.append(f'<rect x="{x:.1f}" y="{sy(v):.1f}" width="{bw:.1f}" height="{T+ph-sy(v):.1f}" fill="{c}"/>')
+        else:
+            pts = " ".join(f"{sx(i):.1f},{sy(v):.1f}" for i, v in enumerate(vals))
+            o.append(f'<polyline points="{pts}" fill="none" stroke="{c}" stroke-width="2"/>')
+            for i, v in enumerate(vals):
+                o.append(f'<circle cx="{sx(i):.1f}" cy="{sy(v):.1f}" r="3.5" fill="{c}"/>')
+        if m > 1:
+            o.append(f'<rect x="{L+10}" y="{T+6+si*18}" width="12" height="12" fill="{c}"/>'
+                     f'<text x="{L+28}" y="{T+16+si*18}">{name}</text>')
+    o.append("</svg>")
+    return "\n".join(o)
+
+
+def make_svg_charts(res, stages):
+    s = res["sort"]
+    charts = [
+        svg_chart("Sorting runtime vs input size", "Number of parcels (n)", "Time (ms)", s["n"],
+                  {"Insertion sort O(n^2)": s["insertion"], "Merge sort O(n log n)": s["merge"],
+                   "Python sorted()": s["builtin"]}),
+        svg_chart("Knapsack DP  O(n*W)", "parcels x capacity", "Time (ms)",
+                  list(range(len(res["knap"]["label"]))), {"Knapsack": res["knap"]["time"]},
+                  kind="bar", xlabels=res["knap"]["label"]),
+        svg_chart("Dijkstra  O((V+E) log V)", "Vertices (V)", "Time (ms)", res["dij"]["v"],
+                  {"Dijkstra": res["dij"]["time"]}),
+        svg_chart("Nearest-Neighbour TSP (500-node graph)", "Delivery stops (k)", "Time (ms)",
+                  res["tsp"]["k"], {"NN-TSP": res["tsp"]["time"]}),
+        svg_chart("Runtime of each pipeline stage (log scale)", "Stage", "Time (ms)", [0, 1, 2],
+                  {"Small (10 parcels)": stages["small"], "Large (1000 parcels)": stages["large"]},
+                  kind="bar", log=True, xlabels=["Sort", "Knapsack", "Route"]),
+    ]
+    names = ["chart1_sorting", "chart2a_knapsack", "chart2b_dijkstra", "chart2c_tsp", "chart3_stage_comparison"]
+    for nme, c in zip(names, charts):
+        with open(os.path.join(OUT, nme + ".svg"), "w") as f:
+            f.write(c)
+    with open(os.path.join(OUT, "charts.html"), "w") as f:
+        f.write("<html><body style='font-family:Arial'><h2>Mini-Courier Planner - runtime charts</h2>"
+                + "".join(f"<div style='display:inline-block;margin:6px'>{c}</div>" for c in charts)
+                + "</body></html>")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     correctness_tests()
     results = scaling_experiments()
     write_large_dataset()
     stage_times = pipeline_timing()
-    make_charts(results, stage_times)
+    if HAVE_MPL:
+        make_charts(results, stage_times)
+        print("\nCharts saved in outputs/ : chart1_sorting.png, chart2_scaling.png, chart3_stage_comparison.png")
+    else:
+        make_svg_charts(results, stage_times)
+        print("\nmatplotlib not available -> charts saved as SVG. Open outputs/charts.html in your browser.")
     with open(os.path.join(OUT, "benchmark_results.txt"), "w") as f:
         f.write("\n".join(report))
-    print("\nCharts saved in outputs/ : chart1_sorting.png, chart2_scaling.png, chart3_stage_comparison.png")
